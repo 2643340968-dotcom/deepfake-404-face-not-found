@@ -5,18 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fafaf9">
   <meta name="application-name" content="404 FACE NOT FOUND">
+  <meta name="application-version" content="browser-estimate-2026-11-30">
   <meta property="og:title" content="404 FACE NOT FOUND">
   <meta name="description" content="404 FACE NOT FOUND — Customize a digital mask and try face tracking, two-hand gestures and realtime visual feedback directly in your browser.">
   <title>404 FACE NOT FOUND</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css?v=3b61574f5b0e">
-  <link rel="stylesheet" href="browser-live.css?v=c69359c9c7e4">
+  <link rel="stylesheet" href="browser-live.css?v=8d38b0dc9658">
   <script src="design-data.js?v=03e0d6a98351" defer></script>
-  <script src="public-preview.js?v=470c85f43765" defer></script>
+  <script src="public-preview.js?v=7d6001e81148" defer></script>
   <script src="browser-gesture.js?v=f03b314e604c" defer></script>
-  <script src="browser-live.js?v=6ce44cb60e90" defer></script>
+  <script src="browser-distance.js?v=9a4eee84b68d" defer></script>
+  <script src="browser-live.js?v=56d900d646b2" defer></script>
   <script src="app.js?v=b37c657425d3" defer></script>
-  <script src="experience.js?v=a96297631358" defer></script>
+  <script src="experience.js?v=8f2e2d644f8c" defer></script>
 </head>
 <body>
   <div class="app" data-mode="collection">
@@ -106,17 +108,24 @@
         <img class="live-feed" alt="实时画面" hidden>
         <div class="live-overlay"><a class="live-exit" href="#home"><span aria-hidden="true">×</span><span data-i18n="leaveLive">结束体验</span></a><span class="live-status"><i></i><span id="stage-status" role="status"></span></span><div class="live-tools"><a href="#guide" data-i18n="showGuide">操作提示</a><a href="#history" data-i18n="historyNav">防护记录</a></div></div>
         <div class="live-fallback"><span class="live-loading" aria-hidden="true"></span><h2 id="live-fallback-title"></h2><p class="live-message" role="status" aria-live="polite"></p><button class="primary-button" id="session-button" hidden><span data-i18n="resumeLive">重新开始</span><span aria-hidden="true">↗</span></button><button class="quiet-button" id="reconnect" hidden data-i18n="retry">重新连接</button></div>
-        <aside class="live-telemetry browser-distance-panel" data-sensor="simulated" aria-label="距离模拟">
-  <details id="browser-distance-details" open>
-    <summary class="telemetry-heading"><i aria-hidden="true"></i><span data-i18n="browserDistancePanel">距离模拟</span><span class="browser-panel-toggle" aria-hidden="true">⌄</span></summary>
-    <dl><div><dt data-i18n="browserDistanceLabel">模拟距离</dt><dd><span id="live-distance">26</span><small id="live-distance-unit">cm</small></dd></div><div><dt data-i18n="browserRiskLabel">模拟 Risk</dt><dd><span id="live-risk">50</span><small id="live-risk-unit">%</small></dd></div></dl>
-    <label class="browser-distance-label" for="browser-distance" data-i18n="browserDistanceControl">拖动滑块，体验距离变化</label>
-    <input id="browser-distance" type="range" min="2" max="50" step="1" value="26" aria-label="模拟距离，厘米">
-    <div class="browser-range-labels"><span data-i18n="browserNear">近 · 2 cm</span><span data-i18n="browserFar">远 · 50 cm</span></div>
-    <div class="sensor-risk-meter" role="meter" aria-label="模拟风险" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span></span></div>
-    <p id="live-sensor-status" role="status"></p><p id="live-sensor-range" data-i18n="browserSimulationNote">网页未连接距离传感器；数值仅用于体验形变。</p>
-  </details>
-</aside>
+        <aside class="live-telemetry browser-distance-panel" data-sensor="unknown" aria-label="摄像头估距">
+          <div class="telemetry-heading"><i aria-hidden="true"></i><span data-i18n="browserDistancePanel">摄像头估距</span></div>
+          <dl><div><dt data-i18n="browserDistanceLabel">距离 · 估计值</dt><dd><span id="live-distance">—</span><small id="live-distance-unit" hidden>cm</small></dd></div><div><dt data-i18n="browserRiskLabel">距离 Risk · 估算</dt><dd><span id="live-risk">—</span><small id="live-risk-unit" hidden>%</small></dd></div></dl>
+          <div class="sensor-risk-meter" role="meter" aria-label="距离 Risk 估算" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <p id="live-sensor-status" role="status"></p>
+          <details id="browser-distance-details" open>
+            <summary><span data-i18n="distanceSettings">校准与说明</span><span class="browser-panel-toggle" aria-hidden="true">⌄</span></summary>
+            <p data-i18n="distanceCalibrationHelp">用尺量摄像头到双眼的距离，正对镜头，填入厘米再校准。本次开启有效。</p>
+            <form id="distance-calibration" class="distance-calibration">
+              <label for="calibration-cm" data-i18n="distanceReference">实测距离（cm）</label>
+              <div><input id="calibration-cm" type="number" min="20" max="150" step="1" value="50" inputmode="numeric" required><button type="submit" id="calibrate-distance" data-i18n="distanceCalibrate" disabled>校准</button></div>
+            </form>
+            <button id="reset-distance" class="distance-reset" data-i18n="distanceReset" hidden>清除校准</button>
+            <p id="calibration-result" role="status" aria-live="polite"></p>
+            <p id="live-sensor-range" data-i18n="distanceEstimateNote">估计的是脸到摄像头的距离。Risk 仅驱动视觉，不代表真实隐私风险。</p>
+            <div class="browser-range-labels"><span data-i18n="browserNear">2 cm → 100%</span><span data-i18n="browserFar">≥ 50 cm → 0%</span></div>
+          </details>
+        </aside>
         <p class="live-caption" data-i18n="liveMinimalNote">模拟捕获体验 · 仅在本机处理</p>
       </section>
     </main>

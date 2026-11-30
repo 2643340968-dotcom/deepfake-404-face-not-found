@@ -10,26 +10,30 @@
       this.video=document.createElement('video');this.video.muted=true;this.video.playsInline=true;this.video.autoplay=true;this.video.setAttribute('aria-hidden','true');this.video.className='browser-camera-source';document.body.append(this.video);
       this.scene=document.createElement('canvas');this.scene.width=640;this.scene.height=480;
       this.lastFrame=0;this.generation=0;this.running=false;this.loading=false;this.storageOK=true;this.events=[];this.activeEvent=null;this.errorKey='';this.lastInference=-Infinity;this.lastVideoTime=-1;this.alpha=0;this.canvas.dataset.recognition='idle';
-      this.simulatedDistance=26;this.simulatedRisk=.5;this.riskSmooth=.5;this.latched=false;this.hands=[];this.handsAt=-Infinity;this.noHandsSince=null;this.faceCount=0;this.observedAt=-Infinity;
+      this.distance=new window.MaskCameraDistance.CameraDistance();this.riskSmooth=0;this.latched=false;this.hands=[];this.handsAt=-Infinity;this.noHandsSince=null;this.faceCount=0;this.observedAt=-Infinity;
       try { const saved=JSON.parse(localStorage.getItem(STORE)||'[]');if(Array.isArray(saved)) this.events=saved.filter(e=>e && e.fictional===false && e.source==='browser' && Number.isFinite(e.time) && validConfig(e.config)).slice(-MAX_EVENTS); }
       catch { this.storageOK=false; }
     }
     async request(path,body) {
-      if(path==='/api/state') return {time:Date.now(),session:this.running,camera:this.running && !!this.lastFrame,config:this.config,active:!!this.activeEvent,face:!!this.face && performance.now()-this.faceAt<1500,gesture:this.gesture,gestureMessage:this.gestureMessage,hands:this.hands.length,hold:this.gestureStarted?clamp((performance.now()-this.gestureStarted)/600,0,1):0,error:this.errorKey,storageOK:this.storageOK,eventCount:this.events.length+(this.activeEvent?1:0),sensor:false,simulated:true,simulatedDistance:this.simulatedDistance,simulatedRisk:this.simulatedRisk,risk:this.riskSmooth};
+      if(path==='/api/state') return {time:Date.now(),session:this.running,camera:this.running && !!this.lastFrame,config:this.config,active:!!this.activeEvent,face:!!this.face && performance.now()-this.faceAt<4500,gesture:this.gesture,gestureMessage:this.gestureMessage,hands:this.hands.length,hold:this.gestureStarted?clamp((performance.now()-this.gestureStarted)/600,0,1):0,error:this.errorKey,storageOK:this.storageOK,eventCount:this.events.length+(this.activeEvent?1:0),sensor:false,estimated:true,distance:this.distance.snapshot(performance.now())};
       if(path==='/api/events') return this.activeEvent?[...this.events,{...this.activeEvent,duration:Date.now()-this.activeEvent.time}]:[...this.events];
       if(path==='/api/session') { if(body.active) { if(body.config) {if(!validConfig(body.config)) throw Error('configIssue');this.config={...body.config};} if(!this.running && !this.loading) await this.start(); } else this.stop();return {accepted:true}; }
       if(path==='/api/config') {if(!validConfig(body)) throw Error('configIssue');this.config={...body};return {accepted:true};}
       throw Error('browserModelIssue');
     }
-    setSimulatedDistance(value) {
-      const distance=Number(value);if(!Number.isFinite(distance))return;
-      this.simulatedDistance=clamp(distance,2,50);this.simulatedRisk=clamp((50-this.simulatedDistance)/48,0,1);
+    calibrateDistance(cm) {
+      const result=this.distance.calibrate(cm,performance.now());
+      if(result==='distanceCalibrationDone')this.finishEvent('distance-recalibrated');
+      return result;
+    }
+    resetDistance() {
+      this.finishEvent('distance-recalibrated');this.distance.reset();
     }
     models() {
       if(this.ready) return this.ready;
       this.canvas.dataset.recognition='loading';
       this.ready=new Promise((resolve,reject)=>{
-        const worker=this.worker=new Worker('./browser-vision-worker.js?v=ad0079213291');
+        const worker=this.worker=new Worker('./browser-vision-worker.js?v=d4e13447edfa');
         this.modelTimer=setTimeout(()=>{worker.terminate();this.ready=null;reject(Error('browserModelIssue'));},90000);
         worker.onmessage=({data})=>{
           if(data.type==='ready') {clearTimeout(this.modelTimer);this.canvas.dataset.recognition='ready';resolve();}
@@ -43,7 +47,7 @@
     }
     async start() {
       if(!isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.Worker || !window.createImageBitmap) throw Error('browserUnsupportedIssue');
-      const generation=++this.generation;this.loading=true;this.errorKey='';this.lastFrame=0;this.lastInference=-Infinity;this.lastVideoTime=-1;this.alpha=0;
+      const generation=++this.generation;this.loading=true;this.errorKey='';this.lastFrame=0;this.lastInference=-Infinity;this.lastVideoTime=-1;this.alpha=0;this.distance.reset();this.riskSmooth=0;
       let stream;
       const camera=navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30,max:30}}}).then(value=>{stream=value;if(generation!==this.generation){value.getTracks().forEach(t=>t.stop());throw Error('cancelled');}this.stream=value;return value;});
       try {
@@ -69,11 +73,13 @@
       this.generation++;this.running=false;this.loading=false;this.cancelStart?.();this.cancelStart=null;clearTimeout(this.cameraTimer);cancelAnimationFrame(this.animation);
       this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.video.pause();this.video.srcObject=null;this.lastFrame=0;
       this.finishEvent(reason);this.face=null;this.alpha=0;this.gesture=false;this.gestureStarted=0;this.lastGesture=-Infinity;this.latched=false;this.hands=[];this.noHandsSince=null;
+      this.distance.reset();this.riskSmooth=0;this.worker?.terminate();this.worker=null;this.ready=null;this.inFlight=false;clearTimeout(this.modelTimer);this.canvas.dataset.recognition='idle';
       this.canvas.getContext('2d').clearRect(0,0,this.canvas.width,this.canvas.height);this.scene.getContext('2d').clearRect(0,0,this.scene.width,this.scene.height);
     }
     observe(data) {
       const now=performance.now();
       this.observedAt=now;this.faceCount=data.faceCount??(data.face?1:0);
+      this.distance.observe(this.faceCount===1?data.face:null,data.width||this.video.videoWidth||640,data.height||this.video.videoHeight||480,data.time,this.stream?.getVideoTracks()[0]?.getSettings?.().zoom??1);
       if(this.faceCount>1) {this.face=null;this.faceAt=-Infinity;this.latched=false;this.gestureStarted=0;}
       else if(data.face) {this.face=data.face;this.faceAt=now;}
       const hands=data.hands||[];this.hands=hands;this.handsAt=now;
@@ -84,7 +90,7 @@
       this.gesture=gesture;
     }
     activation(now) {
-      const faceFresh=!!this.face && now-this.faceAt<1500 && this.faceCount<2;
+      const faceFresh=!!this.face && now-this.faceAt<4500 && this.faceCount<2;
       const inputFresh=now-this.observedAt<1200;
       if(!faceFresh || !inputFresh || (this.noHandsSince!==null && now-this.noHandsSince>=700)) {
         this.latched=false;this.gestureStarted=0;this.lastGesture=-Infinity;
@@ -98,13 +104,12 @@
         if(this.video.readyState>=2) {
           const ctx=this.scene.getContext('2d');ctx.save();ctx.translate(this.canvas.width,0);ctx.scale(-1,1);ctx.drawImage(this.video,0,0,this.canvas.width,this.canvas.height);ctx.restore();
           const live=this.canvas.getContext('2d');live.drawImage(this.scene,0,0);
-          const faceFresh=this.face && now-this.faceAt<1500;
+          const faceFresh=this.face && now-this.faceAt<4500;
           const active=this.activation(now);
-          this.riskSmooth+=(this.simulatedRisk-this.riskSmooth)*.12;
+          const estimate=this.distance.snapshot(now);
+          this.riskSmooth+=((estimate.risk??0)-this.riskSmooth)*.12;
           this.alpha+=(Number(!!active)-this.alpha)*.17;
-          if(active && !this.activeEvent) this.activeEvent={id:crypto.randomUUID(),time:Date.now(),duration:0,config:{...this.config},response:true,status:'active',distanceAvailable:false,simulated:true,minSimulatedDistance:this.simulatedDistance,peakRisk:this.simulatedRisk,fictional:false,source:'browser'};
-          if(active && this.activeEvent) {this.activeEvent.minSimulatedDistance=Math.min(this.activeEvent.minSimulatedDistance,this.simulatedDistance);this.activeEvent.peakRisk=Math.max(this.activeEvent.peakRisk,this.simulatedRisk);}
-          if(!active) this.finishEvent(faceFresh?'released':'face-lost');
+          this.trackEvent(active,estimate,faceFresh);
           if(this.alpha>.015 && faceFresh) this.drawMask(live,now);
           if(now-this.handsAt<600)this.drawHands(live);
           this.lastFrame=Date.now();
@@ -120,6 +125,14 @@
       if(!this.activeEvent) return;
       this.events.push({...this.activeEvent,duration:Date.now()-this.activeEvent.time,status:'complete',endReason:reason});this.events=this.events.slice(-MAX_EVENTS);this.activeEvent=null;
       try {localStorage.setItem(STORE,JSON.stringify(this.events));} catch {this.storageOK=false;}
+    }
+    trackEvent(active,estimate,faceFresh) {
+      if(this.activeEvent && this.activeEvent.calibrated!==estimate.calibrated)this.finishEvent('distance-recalibrated');
+      if(active && !this.activeEvent)this.activeEvent={id:crypto.randomUUID(),time:Date.now(),duration:0,config:{...this.config},response:true,status:'active',distanceAvailable:false,estimated:true,distanceSource:'camera-iris',calibrated:estimate.calibrated,minDistance:null,peakRisk:null,fictional:false,source:'browser'};
+      if(active && Number.isFinite(estimate.cm)) {
+        const e=this.activeEvent;e.minDistance=e.distanceAvailable?Math.min(e.minDistance,estimate.cm):estimate.cm;e.peakRisk=e.distanceAvailable?Math.max(e.peakRisk,estimate.risk):estimate.risk;e.distanceAvailable=true;
+      }
+      if(!active)this.finishEvent(faceFresh?'released':'face-lost');
     }
     drawHands(ctx) {
       const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];

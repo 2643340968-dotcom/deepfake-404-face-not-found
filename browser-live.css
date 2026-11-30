@@ -1,18 +1,27 @@
 .app[data-engine="browser"] .live-feed { transform:none; }
-.app[data-engine="browser"] .live-telemetry { pointer-events:auto; width:290px; }
+.app[data-engine="browser"] .live-telemetry { pointer-events:auto; width:320px; max-height:calc(100dvh - 150px); overflow-y:auto; }
 .browser-distance-panel details { width:100%; }
-.browser-distance-panel summary { list-style:none; cursor:pointer; min-height:32px; }
+.browser-distance-panel summary { display:flex; align-items:center; gap:12px; list-style:none; cursor:pointer; min-height:36px; font-size:12px; }
 .browser-distance-panel summary::-webkit-details-marker { display:none; }
 .browser-panel-toggle { margin-left:auto; font-size:18px; transition:transform .2s; }
 .browser-distance-panel details[open] .browser-panel-toggle { transform:rotate(180deg); }
-.browser-distance-panel input[type="range"] { width:100%; min-height:38px; margin:0; accent-color:var(--rose,#bb728d); cursor:ew-resize; }
-.browser-distance-label { display:block; margin:12px 0 0; font-size:12px; line-height:1.6; color:#e4dae0; }
+.distance-calibration label { display:block; margin-bottom:6px; font-size:12px; }
+.distance-calibration > div { display:flex; gap:8px; }
+.distance-calibration input { min-width:0; width:100%; min-height:40px; border:1px solid #e4d4df55; border-radius:0; background:#ffffff0a; color:inherit; padding:8px; font:14px var(--mono); }
+.distance-calibration button,.distance-reset { min-height:40px; padding:8px 12px; border:1px solid #e4d4df55; background:transparent; color:inherit; font:12px var(--sans); white-space:nowrap; cursor:pointer; }
+.distance-calibration button:disabled { opacity:.45; cursor:default; }
+.distance-reset { margin-top:8px; }
+.browser-distance-panel input:focus-visible,.browser-distance-panel button:focus-visible { outline:2px solid var(--rose,#bb728d); outline-offset:3px; }
+#calibration-result:empty { display:none; }
+#live-distance { white-space:nowrap; }
+.browser-distance-panel dd { font-size:34px; }
 .browser-range-labels { display:flex; justify-content:space-between; gap:12px; font:11px var(--mono); color:#baafb8; margin-bottom:12px; }
 .browser-distance-panel p { font-size:11px; line-height:1.6; }
 .browser-distance-panel summary:focus-visible { outline:2px solid var(--rose,#bb728d); outline-offset:5px; }
 @media(max-width:600px) {
-  .app[data-engine="browser"] .live-telemetry { right:14px; bottom:14px; width:244px; padding:12px 16px; }
+  .app[data-engine="browser"] .live-telemetry { left:auto; right:14px; bottom:58px; width:270px; padding:12px 16px; }
   .browser-distance-panel summary { min-height:28px; }
   .browser-distance-panel dl { margin:12px 0; }
   .app[data-engine="browser"] .live-status { max-width:calc(100% - 36px); top:74px; font-size:12px; line-height:1.6; }
 }
+@media(max-height:600px) { .app[data-engine="browser"] .live-telemetry { max-height:calc(100dvh - 110px); } }

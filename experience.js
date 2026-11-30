@@ -12,7 +12,10 @@
   let liveEntry=false;
   let toastTimer;
   if(browserEngine) {
-    $('#browser-distance').addEventListener('input',event=>{browserEngine.setSimulatedDistance(event.target.value);renderTelemetry();});
+    $('#distance-calibration').addEventListener('submit',event=>{
+      event.preventDefault();calibrationMessage=browserEngine.calibrateDistance(Number($('#calibration-cm').value));renderTelemetry();
+    });
+    $('#reset-distance').addEventListener('click',()=>{browserEngine.resetDistance();calibrationMessage='distanceCalibrationCleared';renderTelemetry();});
     if(matchMedia('(max-width:600px)').matches) $('#browser-distance-details').open=false;
   }
   const locale=()=>UI.language==='zh'?'zh-CN':'en-GB';
@@ -154,14 +157,21 @@
     $('.live-message').textContent=t(key);
     $('.live-message').classList.toggle('is-error',key.endsWith('Issue'));
   }
+  let calibrationMessage='';
   function renderTelemetry() {
     if(!browserEngine)return;
-    const distance=browserEngine.simulatedDistance,risk=browserEngine.simulatedRisk,percent=Math.round(risk*100),meter=$('.sensor-risk-meter');
-    $('#live-distance').textContent=String(distance);$('#live-risk').textContent=String(percent);
-    $('#live-distance-unit').hidden=$('#live-risk-unit').hidden=false;
-    meter.style.setProperty('--risk-fill',`${percent}%`);meter.setAttribute('aria-valuenow',String(percent));meter.setAttribute('aria-valuetext',`${t('browserRiskLabel')} ${percent}%`);
-    $('#live-sensor-status').textContent=t('browserSimulationStatus');
-    $('#browser-distance').setAttribute('aria-label',t('browserDistanceLabel'));
+    const estimate=browserEngine.distance.snapshot(performance.now()),valid=Number.isFinite(estimate.cm),percent=valid?Math.round(estimate.risk*100):null,meter=$('.sensor-risk-meter');
+    $('#live-distance').textContent=valid?`≈ ${Math.round(estimate.cm)}`:'—';$('#live-risk').textContent=valid?String(percent):'—';
+    $('#live-distance-unit').hidden=$('#live-risk-unit').hidden=!valid;
+    meter.style.setProperty('--risk-fill',`${percent??0}%`);
+    if(valid)meter.setAttribute('aria-valuenow',String(percent));else meter.removeAttribute('aria-valuenow');
+    meter.setAttribute('aria-label',t('browserRiskLabel'));meter.setAttribute('aria-valuetext',valid?`${t('browserRiskLabel')} ${percent}%`:t('distanceUnknown'));
+    $('.browser-distance-panel').dataset.sensor=valid?'connected':'unknown';
+    $('#live-sensor-status').textContent=t(estimate.reason);
+    $('#calibrate-distance').disabled=!estimate.canCalibrate;
+    $('#reset-distance').hidden=!estimate.calibrated;
+    if(!browserEngine.running)calibrationMessage='';
+    $('#calibration-result').textContent=calibrationMessage?t(calibrationMessage):'';
     $('.browser-distance-panel').setAttribute('aria-label',t('browserDistancePanel'));
   }
   async function nextFrame() {
@@ -222,8 +232,8 @@
     finally { historyBusy=false; renderHistory(); }
   }
   function cell(tag,className,text) { const element=document.createElement(tag); element.className=className; element.textContent=text; return element; }
-  const recordDistance=record=>Number.isFinite(record.minSimulatedDistance)?`${Math.round(record.minSimulatedDistance)} cm`:record.distanceAvailable?`${Math.round(record.minDistance)} cm`:'—';
-  const recordRisk=record=>record.simulated||record.distanceAvailable?`${Math.round(record.peakRisk*100)}%`:'—';
+  const recordDistance=record=>Number.isFinite(record.minSimulatedDistance)?`${Math.round(record.minSimulatedDistance)} cm (${t('legacySimulation')})`:record.distanceAvailable && Number.isFinite(record.minDistance)?`${record.estimated?'≈ ':''}${Math.round(record.minDistance)} cm`:'—';
+  const recordRisk=record=>Number.isFinite(record.peakRisk) && (record.simulated||record.distanceAvailable)?`${Math.round(record.peakRisk*100)}%${record.simulated?' ('+t('legacySimulation')+')':''}`:'—';
   function renderHistory() {
     const source=sampleMode?samples:records;
     const from=$('#date-from').value, to=$('#date-to').value, shape=$('#history-shape').value;
@@ -267,12 +277,13 @@
   const endKeys={'released':'released','face-lost':'faceLost','camera-lost':'cameraLost','session-ended':'sessionEnded','engine-stopped':'engineStopped'};
   function renderRecord() {
     const record=selectedEvent;
-    $('#record-source').textContent=t(record.fictional?'sampleDetail':'eventDetail');
+    $('#record-source').textContent=t(record.fictional?'sampleDetail':record.estimated?'cameraEstimateEvent':record.simulated?'legacySimulationEvent':'eventDetail');
     $('#record-title').textContent=maskName(record.config);
     UI.paintPreview($('#record-mask'),record.config);
     const seconds=new Intl.NumberFormat(locale(),{maximumFractionDigits:1}).format(record.duration/1000);
     const values=[['eventTime',formatTime(record.time,true)],['responseLabel',t(record.status==='active'?'ongoing':'maskResponded')],['responseTime',`${seconds} ${UI.language==='zh'?'秒':'s'}`],['closestDistance',recordDistance(record)],['peakRisk',recordRisk(record)],['charactersDetail',record.config.characters],['colourDetail',record.config.colour],['finishedBy',record.status==='active'?'—':t(endKeys[record.endReason]||'released')]];
     const details=document.createDocumentFragment();
+    if(record.estimated)values.splice(3,0,['distanceMethod',t(record.calibrated?'distanceMethodCalibrated':'distanceMethodDefault')]);
     for(const [key,value] of values) { const row=document.createElement('div'); row.append(cell('dt','',t(key)),cell('dd','',value)); details.append(row); }
     $('#record-details').replaceChildren(details);
   }
@@ -281,7 +292,7 @@
   $('.record-dialog').addEventListener('click',event=>{ if(event.target===$('.record-dialog')) { const rect=event.target.getBoundingClientRect(); if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom) event.target.close(); } });
   $('#reuse-mask').addEventListener('click',()=>{ UI.useConfig(selectedEvent.config); $('.record-dialog').close(); location.hash='customize'; });
   $('#export-records').addEventListener('click',()=>{
-    const content={type:sampleMode?'fictional-demo-events':'simulated-capture-events',timezone:'UTC+08:00',exportedAt:new Date().toISOString(),events:filtered};
+    const content={type:sampleMode?'fictional-demo-events':'browser-gesture-events',distanceNotice:t('distanceEstimateNote'),timezone:'UTC+08:00',exportedAt:new Date().toISOString(),events:filtered};
     const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));
     const link=document.createElement('a'); link.href=url; link.download=`404-face-not-found-${sampleMode?'sample':'records'}-${dateKey(Date.now())}.json`; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000); notify('exported');

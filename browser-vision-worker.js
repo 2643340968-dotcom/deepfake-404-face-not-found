@@ -12,7 +12,7 @@ self.onmessage=async ({data})=>{
   } else if(data.type==='frame') {
     try {
       const hands=hand.detectForVideo(data.image,data.time),faces=face.detectForVideo(data.image,data.time);
-      self.postMessage({type:'result',generation:data.generation,time:data.time,faceCount:faces.faceLandmarks.length,face:faces.faceLandmarks.length===1?faces.faceLandmarks[0]:null,hands:hands.landmarks.map((points,i)=>({points,world:hands.worldLandmarks[i]}))});
+      self.postMessage({type:'result',generation:data.generation,time:data.time,width:data.image.width,height:data.image.height,faceCount:faces.faceLandmarks.length,face:faces.faceLandmarks.length===1?faces.faceLandmarks[0]:null,hands:hands.landmarks.map((points,i)=>({points,world:hands.worldLandmarks[i]}))});
     } catch { self.postMessage({type:'error',generation:data.generation}); }
     finally { data.image.close(); }
   }
